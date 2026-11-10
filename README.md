@@ -1,0 +1,2 @@
+# Rubiks cube solver
+   - Menu odkud se pomocí tlačítka můžu dostat k jednotlivým věcem    - Věci: -Rubiks solver: 3D 3x3 a 2x2 kostky které se dájí otáčet pomocí myši a následně můžete zadat barvy kostek a program vám ukáže jak kostky složit, před zadáním barev si vyberete jakou kostku budete skládat     -Timer: Timer na mezerník který musíte aspoň vteřinu držet a následně po jeho puštění se timer spustí a stopne se znovu stisknutím mezerníku, čas si můžeš nechat zapsat a můžeš si je zobrazit.     -Nejlepší časy: Zobrazení nejlepších časů

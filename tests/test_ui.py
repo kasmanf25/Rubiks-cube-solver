@@ -1,0 +1,36 @@
+import os
+os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+import math
+from PySide6.QtWidgets import QApplication
+from app import Window, rotate
+from core import *
+
+
+def test_animation_geometry_matches_model():
+    for face,(axis,layer) in {'R':(0,1),'L':(0,-1),'U':(1,1),'D':(1,-1),'F':(2,1),'B':(2,-1)}.items():
+        c=to_cube(solved())
+        expected={tuple(p.colors): tuple(round(x) for x in rotate(tuple(p.pos),axis,-layer*math.pi/2)) for p in c.pieces if tuple(p.pos)[axis]==layer}
+        # Compare piece identities by their color sets, because turns permute color axes.
+        expected={frozenset(c for c in colors if c):pos for colors,pos in expected.items()}
+        apply(c,face)
+        for p in c.pieces:
+            key=frozenset(v for v in p.colors if v)
+            if key in expected: assert tuple(p.pos)==expected[key]
+
+
+def test_ui_playback_and_editor():
+    app=QApplication.instance() or QApplication([])
+    w=Window()
+    w.paint_sticker('F',0)
+    assert w.faces['F'][0]=='U'
+    c=to_cube(solved()); apply(c,'R'); w.set_faces(from_cube(c))
+    w.solved(["R'"])
+    w.step(1)
+    assert not w.next.isEnabled()
+    move,start=w.view.turn; w.view.turn=(move,start-10); w.view.tick()
+    assert w.index==1 and w.view.cube.is_solved()
+    w.step(-1)
+    move,start=w.view.turn; w.view.turn=(move,start-10); w.view.tick()
+    assert w.index==0 and from_cube(w.view.cube)==w.faces
+    w.mode.setCurrentIndex(1); assert w.stack.currentWidget()==w.text
+    w.close()

@@ -181,3 +181,4 @@ cython_debug/
 .cursorindexingignore
 # Local EXE build environment
 .build-venv/
+RubiksCubeSolver.exe

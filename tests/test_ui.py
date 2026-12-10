@@ -52,6 +52,11 @@ def test_ui_2x2_flow():
     w.randomize()
     assert not cube2.is_solved2(w.faces)
     cube2.validate2(w.faces)
+    # Reset restores the 2x2 solved state (4 of each color), not the 3x3 net.
+    w.reset.click()
+    assert cube2.is_solved2(w.faces)
+    assert all(sum(v.count(f) for v in w.faces.values())==4 for f in cube2.FACES)
+    w.randomize()
     # The solve job branches on size.
     job=SolveJob(w.faces,2); got=[]; job.result.connect(got.append); job.run()
     assert got and all(m[0] in cube2.FACES for m in got[0])

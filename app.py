@@ -262,7 +262,7 @@ class Window(QMainWindow):
         self.counts = QLabel(); editor.addWidget(self.counts)
         actions = QHBoxLayout()
         self.reset = QPushButton('Reset colors'); self.scramble = QPushButton('Random scramble')
-        self.reset.clicked.connect(lambda:self.set_faces(solved()))
+        self.reset.clicked.connect(self.reset_colors)
         self.scramble.clicked.connect(self.randomize)
         actions.addWidget(self.reset); actions.addWidget(self.scramble); editor.addLayout(actions)
         self.solve_button = QPushButton('Find solution'); self.solve_button.clicked.connect(self.start_solve)
@@ -379,6 +379,11 @@ class Window(QMainWindow):
         if self.size == 3 and index == 4: return
         faces = {f:list(v) for f,v in self.faces.items()}; faces[face][index] = self.selected
         self.set_faces(faces)
+
+    def reset_colors(self):
+        """Restore solved colors for the current cube size (a 3x3 reset would
+        give the 2x2 editor 54 facelets and 9/4 color counts)."""
+        self.set_faces(cube2.solved2() if self.size == 2 else solved())
 
     def randomize(self):
         if self.size == 2:

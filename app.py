@@ -9,6 +9,13 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout,
     QVBoxLayout, QGridLayout, QLabel, QPushButton, QComboBox, QSlider,
     QPlainTextEdit, QStackedWidget, QGroupBox, QMessageBox, QScrollArea)
 from core import COLORS, FACES, solved, to_cube, from_cube, apply, inverse, solve
+import cube2
+
+
+HELP_3X3 = ('Choose a color, then click stickers.\nCenters stay fixed. Hold your real cube\n'
+            'with white U above green F. Each grid\nis viewed directly from outside its face.')
+HELP_2X2 = ('Choose a color, then click stickers.\nHold your real 2×2 with white U above\n'
+            'green F. Each grid is viewed directly\nfrom outside its face.')
 
 
 def rotate(v, axis, angle):
@@ -25,7 +32,10 @@ class CubeView(QWidget):
     def __init__(self):
         super().__init__()
         self.setMinimumSize(420,420)
-        self.cube = to_cube(solved())
+        self.size = 3
+        self.faces = solved()
+        self.cube = to_cube(self.faces)
+        self.pieces = []
         self.yaw, self.pitch = -.55, .4
         self.drag = None
         self.turn = None
@@ -33,6 +43,20 @@ class CubeView(QWidget):
         self.timer = QTimer(self)
         self.timer.setInterval(16)
         self.timer.timeout.connect(self.tick)
+
+    def load(self, faces, size=3):
+        """Point the view at a facelet state of the given cube size."""
+        self.size = size
+        self.faces = {f: list(v) for f, v in faces.items()}
+        if size == 3:
+            self.cube = to_cube(self.faces)
+        else:
+            self.cube = None
+            self.pieces = cube2.pieces2(self.faces)
+        self.update()
+
+    def _pieces(self):
+        return self.cube.pieces if self.size == 3 else self.pieces
 
     def animate(self, move):
         if self.turn:
@@ -43,7 +67,12 @@ class CubeView(QWidget):
 
     def tick(self):
         if self.turn and time.monotonic()-self.turn[1] >= self.duration:
-            apply(self.cube,self.turn[0])
+            move = self.turn[0]
+            if self.size == 3:
+                apply(self.cube, move)
+            else:
+                cube2.apply2(self.faces, move)
+                self.pieces = cube2.pieces2(self.faces)
             self.turn = None
             self.timer.stop()
             self.update()
@@ -79,8 +108,12 @@ class CubeView(QWidget):
             angle = -layer*math.pi/2 * (2 if move.endswith('2') else -1 if move.endswith("'") else 1)*ease
         def camera(v):
             return rotate(rotate(v,1,self.yaw),0,self.pitch)
-        scale = min(self.width(),self.height())*.18
-        for piece in self.cube.pieces:
+        # Per-size shell geometry: 3x3 stickers sit on a -1.5..1.5 shell with
+        # small facelets; 2x2 corners at +-1 carry full-face stickers on a
+        # -2..2 shell (reach 2, sticker half-width 1) scaled to match.
+        reach, sticker, fit = (1.5,.45,1.0) if self.size == 3 else (2.0,1.0,.75)
+        scale = min(self.width(),self.height())*.18*fit
+        for piece in self._pieces():
             pos = [piece.pos.x,piece.pos.y,piece.pos.z]
             for axis,color in enumerate(piece.colors):
                 if color is None:
@@ -88,9 +121,9 @@ class CubeView(QWidget):
                 normal = [0,0,0]; normal[axis] = pos[axis]
                 a,b = [i for i in range(3) if i != axis]
                 points = []
-                for da,db in ((-.45,-.45),(.45,-.45),(.45,.45),(-.45,.45)):
+                for da,db in ((-sticker,-sticker),(sticker,-sticker),(sticker,sticker),(-sticker,sticker)):
                     point = list(pos)
-                    point[axis] *= 1.5
+                    point[axis] *= reach
                     point[a] += da; point[b] += db
                     if active_axis >= 0 and pos[active_axis] == layer:
                         point = rotate(point,active_axis,angle)
@@ -114,13 +147,17 @@ class SolveJob(QThread):
     result = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, faces):
+    def __init__(self, faces, size=3):
         super().__init__()
         self.faces = {f:list(v) for f,v in faces.items()}
+        self.size = size
 
     def run(self):
         try:
-            self.result.emit(solve(self.faces))
+            if self.size == 2:
+                self.result.emit(cube2.solve(self.faces))
+            else:
+                self.result.emit(solve(self.faces))
         except Exception as exc:
             self.failed.emit(str(exc))
 
@@ -130,6 +167,7 @@ class Window(QMainWindow):
         super().__init__()
         self.setWindowTitle('Rubik’s Cube Solver')
         self.resize(1240,820)
+        self.size = 3
         self.faces = solved()
         self.moves = []
         self.index = 0
@@ -137,13 +175,78 @@ class Window(QMainWindow):
         self.playing = False
         self.job = None
         self.selected = 'U'
-        central = QWidget(); self.setCentralWidget(central)
-        root = QHBoxLayout(central)
+        self.pages = QStackedWidget()
+        self.setCentralWidget(self.pages)
+        self.pages.addWidget(self.build_menu())
+        self.pages.addWidget(self.build_solver())
+        self.pages.addWidget(self.build_placeholder('Timer', 'Spacebar speedcubing timer — coming soon.'))
+        self.pages.addWidget(self.build_placeholder('Best times', 'Your recorded solve times — coming soon.'))
+
+    def build_menu(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addStretch(1)
+        title = QLabel('RUBIK’S CUBE')
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title.setStyleSheet('font-size:44px;font-weight:800;letter-spacing:2px')
+        layout.addWidget(title)
+        subtitle = QLabel('Main menu — choose what you want to do')
+        subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        subtitle.setStyleSheet('color:#94a3b8;font-size:15px')
+        layout.addWidget(subtitle)
+        layout.addSpacing(28)
+        for name, blurb, index in (
+                ('Rubik’s Cube Solver', '3×3 & 2×2 · enter colors · watch the solution in 3D', 1),
+                ('Timer', 'spacebar start/stop · coming soon', 2),
+                ('Best times', 'your recorded solves · coming soon', 3)):
+            button = QPushButton(name + '\n' + blurb)
+            button.setFixedSize(440, 84)
+            button.setStyleSheet('text-align:left;padding-left:24px;font-size:15px;font-weight:600')
+            button.clicked.connect(lambda checked=False,i=index:self.pages.setCurrentIndex(i))
+            row = QHBoxLayout(); row.addStretch(); row.addWidget(button); row.addStretch()
+            layout.addLayout(row)
+            layout.addSpacing(6)
+        layout.addStretch(2)
+        return page
+
+    def build_placeholder(self, title, blurb):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addStretch(1)
+        heading = QLabel(title)
+        heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        heading.setStyleSheet('font-size:32px;font-weight:700')
+        layout.addWidget(heading)
+        text = QLabel(blurb)
+        text.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        text.setStyleSheet('color:#94a3b8')
+        layout.addWidget(text)
+        layout.addSpacing(20)
+        back = QPushButton('← Back to menu'); back.setFixedWidth(170)
+        back.clicked.connect(lambda: self.pages.setCurrentIndex(0))
+        row = QHBoxLayout(); row.addStretch(); row.addWidget(back); row.addStretch()
+        layout.addLayout(row)
+        layout.addStretch(2)
+        return page
+
+    def build_solver(self):
+        header = QHBoxLayout()
+        menu_button = QPushButton('← Menu'); menu_button.setFixedWidth(96)
+        menu_button.clicked.connect(lambda: self.pages.setCurrentIndex(0))
+        header.addWidget(menu_button); header.addStretch()
+        root = QHBoxLayout()
         editor = QVBoxLayout()
-        title = QLabel('RUBIK’S CUBE\nColor editor'); title.setStyleSheet('font-size:24px;font-weight:700')
-        editor.addWidget(title)
-        helptext = QLabel('Choose a color, then click stickers.\nCenters stay fixed. Hold your real cube\nwith white U above green F. Each grid\nis viewed directly from outside its face.')
-        editor.addWidget(helptext)
+        self.editor_title = QLabel('RUBIK’S CUBE\nColor editor'); self.editor_title.setStyleSheet('font-size:24px;font-weight:700')
+        editor.addWidget(self.editor_title)
+        self.helptext = QLabel(HELP_3X3); self.helptext.setWordWrap(True)
+        editor.addWidget(self.helptext)
+        size_row = QHBoxLayout()
+        size_row.addWidget(QLabel('Cube size:'))
+        self.size_combo = QComboBox()
+        self.size_combo.addItems(['3×3 (classic)', '2×2 (pocket cube)'])
+        self.size_combo.currentIndexChanged.connect(self.change_size)
+        size_row.addWidget(self.size_combo); size_row.addStretch()
+        editor.addLayout(size_row)
         palette = QHBoxLayout()
         for face in FACES:
             button = QPushButton(face)
@@ -153,17 +256,9 @@ class Window(QMainWindow):
             palette.addWidget(button)
         editor.addLayout(palette)
         self.color_label = QLabel('Selected: U (white)'); editor.addWidget(self.color_label)
-        net = QGridLayout(); self.stickers = {}
-        for face,(row,col) in {'U':(0,1),'L':(1,0),'F':(1,1),'R':(1,2),'B':(1,3),'D':(2,1)}.items():
-            group = QGroupBox(face); grid = QGridLayout(group); grid.setSpacing(3)
-            for i in range(9):
-                button = QPushButton(face if i==4 else '')
-                button.setFixedSize(28,28)
-                button.clicked.connect(lambda checked=False,f=face,n=i:self.paint_sticker(f,n))
-                grid.addWidget(button,i//3,i%3)
-                self.stickers[face,i] = button
-            net.addWidget(group,row,col)
-        editor.addLayout(net)
+        self.net_layout = QVBoxLayout()
+        editor.addLayout(self.net_layout)
+        self.rebuild_net()
         self.counts = QLabel(); editor.addWidget(self.counts)
         actions = QHBoxLayout()
         self.reset = QPushButton('Reset colors'); self.scramble = QPushButton('Random scramble')
@@ -190,13 +285,55 @@ class Window(QMainWindow):
         self.rewind.clicked.connect(self.restart); self.back.clicked.connect(lambda:self.step(-1)); self.next.clicked.connect(lambda:self.step(1)); self.play.clicked.connect(self.toggle_play)
         right.addLayout(controls)
         right.addWidget(QLabel('Animation speed'))
-        speed = QSlider(Qt.Orientation.Horizontal); speed.setRange(150,1600); speed.setValue(550)
-        speed.valueChanged.connect(lambda value:setattr(self.view,'duration',value/1000)); right.addWidget(speed)
+        speed = QSlider(Qt.Orientation.Horizontal); speed.setRange(150,1600); speed.setValue(1200)
+        speed.valueChanged.connect(lambda value:setattr(self.view,'duration',(speed.minimum()+speed.maximum()-value)/1000)); right.addWidget(speed)
         legend = QLabel("U = up · D = down · L = left · R = right · F = front · B = back\nR: clockwise · R′: counterclockwise · R2: 180°\nTurn direction is viewed looking directly at the named face.")
         legend.setWordWrap(True); right.addWidget(legend)
         root.addLayout(right,1)
         self.status = QLabel(); right.addWidget(self.status)
         self.view.finished.connect(self.move_finished)
+        page = QWidget(); layout = QVBoxLayout(page)
+        layout.addLayout(header); layout.addLayout(root)
+        self.refresh()
+        return page
+
+    def rebuild_net(self):
+        """Recreate the sticker-entry grid for the current cube size (9 or 4 stickers per face)."""
+        while self.net_layout.count():
+            item = self.net_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self.stickers = {}
+        per, cols = (9, 3) if self.size == 3 else (4, 2)
+        net = QGridLayout()
+        for face,(row,col) in {'U':(0,1),'L':(1,0),'F':(1,1),'R':(1,2),'B':(1,3),'D':(2,1)}.items():
+            group = QGroupBox(face); grid = QGridLayout(group); grid.setSpacing(3)
+            for i in range(per):
+                button = QPushButton(face if self.size == 3 and i == 4 else '')
+                button.setFixedSize(28,28)
+                button.clicked.connect(lambda checked=False,f=face,n=i:self.paint_sticker(f,n))
+                grid.addWidget(button,i//cols,i%cols)
+                self.stickers[face,i] = button
+            net.addWidget(group,row,col)
+        self.net_layout.addLayout(net)
+
+    def change_size(self,index):
+        """Switch between the 3x3 and 2x2 editors (done before entering colors)."""
+        if self.view.turn:
+            self.size_combo.blockSignals(True)
+            self.size_combo.setCurrentIndex(0 if self.size == 3 else 1)
+            self.size_combo.blockSignals(False)
+            return
+        self.size = 2 if index == 1 else 3
+        self.faces = cube2.solved2() if self.size == 2 else solved()
+        self.playing = False; self.moves = []; self.index = 0; self.pending = 0
+        self.view.load(self.faces, self.size)
+        self.text.clear(); self.status.clear()
+        self.editor_title.setText('POCKET CUBE\n2×2 color editor' if self.size == 2 else 'RUBIK’S CUBE\nColor editor')
+        self.helptext.setText(HELP_2X2 if self.size == 2 else HELP_3X3)
+        self.rebuild_net()
+        self.step_label.setText('Enter colors, then find a solution.')
         self.refresh()
 
     def choose(self,face):
@@ -207,9 +344,11 @@ class Window(QMainWindow):
         for (f,i),button in self.stickers.items():
             button.setStyleSheet(f'background:{COLORS[self.faces[f][i]]};color:#111827;border-radius:4px;font-weight:700')
             button.setEnabled(i!=4 and not self.view.turn and not (self.job and self.job.isRunning()))
-        self.counts.setText('   '.join(f'{f}: {sum(v.count(f) for v in self.faces.values())}/9' for f in FACES))
+        total = 9 if self.size == 3 else 4
+        self.counts.setText('   '.join(f'{f}: {sum(v.count(f) for v in self.faces.values())}/{total}' for f in FACES))
         busy = bool(self.view.turn or (self.job and self.job.isRunning()))
         self.solve_button.setEnabled(not busy); self.scramble.setEnabled(not busy); self.reset.setEnabled(not busy)
+        self.size_combo.setEnabled(not busy)
         self.back.setEnabled(not busy and self.index>0); self.next.setEnabled(not busy and self.index<len(self.moves))
         self.rewind.setEnabled(not busy and bool(self.moves)); self.play.setEnabled(bool(self.moves) and not (self.job and self.job.isRunning()))
         if self.moves:
@@ -220,15 +359,19 @@ class Window(QMainWindow):
     def set_faces(self,faces):
         if self.view.turn: return
         self.playing = False; self.faces = faces; self.moves = []; self.index = 0
-        self.view.cube = to_cube(faces); self.view.update(); self.text.clear(); self.status.clear()
+        self.view.load(faces, self.size); self.text.clear(); self.status.clear()
         self.step_label.setText('Enter colors, then find a solution.'); self.refresh()
 
     def paint_sticker(self,face,index):
-        if index==4: return
+        if self.size == 3 and index == 4: return
         faces = {f:list(v) for f,v in self.faces.items()}; faces[face][index] = self.selected
         self.set_faces(faces)
 
     def randomize(self):
+        if self.size == 2:
+            faces = cube2.solved2(); cube2.scramble2(faces)
+            self.set_faces(faces)
+            return
         cube = to_cube(solved()); previous = None
         for _ in range(25):
             face = random.choice([f for f in FACES if f != previous]); previous=face
@@ -237,9 +380,9 @@ class Window(QMainWindow):
 
     def start_solve(self):
         self.playing = False; self.index=0; self.moves=[]
-        self.view.cube = to_cube(self.faces); self.view.update(); self.text.clear()
+        self.view.load(self.faces, self.size); self.text.clear()
         self.status.setText('Calculating solution…')
-        self.job = SolveJob(self.faces)
+        self.job = SolveJob(self.faces, self.size)
         self.job.result.connect(self.solved); self.job.failed.connect(self.failed)
         self.job.finished.connect(self.refresh); self.job.start(); self.refresh()
 
@@ -276,7 +419,7 @@ class Window(QMainWindow):
 
     def restart(self):
         if self.view.turn: return
-        self.playing=False; self.index=0; self.view.cube=to_cube(self.faces); self.view.update(); self.refresh()
+        self.playing=False; self.index=0; self.view.load(self.faces, self.size); self.refresh()
 
     def closeEvent(self,event):
         if self.job and self.job.isRunning():
@@ -284,10 +427,13 @@ class Window(QMainWindow):
         else: event.accept()
 
 
+APP_STYLE = 'QWidget{background:#111827;color:#e2e8f0;font-size:13px} QPushButton,QComboBox{background:#253149;padding:8px;border-radius:5px} QPushButton:disabled{color:#64748b} QGroupBox{border:1px solid #334155;border-radius:6px;margin-top:12px;padding-top:12px} QGroupBox::title{subcontrol-origin:margin;left:8px} QPlainTextEdit{background:#0b1220;padding:16px}'
+
+
 def main():
     app = QApplication(sys.argv)
     app.setStyle('Fusion')
-    app.setStyleSheet('QWidget{background:#111827;color:#e2e8f0;font-size:13px} QPushButton,QComboBox{background:#253149;padding:8px;border-radius:5px} QPushButton:disabled{color:#64748b} QGroupBox{border:1px solid #334155;border-radius:6px;margin-top:12px;padding-top:12px} QGroupBox::title{subcontrol-origin:margin;left:8px} QPlainTextEdit{background:#0b1220;padding:16px}')
+    app.setStyleSheet(APP_STYLE)
     window = Window(); window.show()
     sys.exit(app.exec())
 

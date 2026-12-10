@@ -2,8 +2,9 @@ import os
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 import math
 from PySide6.QtWidgets import QApplication
-from app import Window, rotate
+from app import Window, SolveJob, rotate
 from core import *
+import cube2
 
 
 def test_animation_geometry_matches_model():
@@ -33,4 +34,32 @@ def test_ui_playback_and_editor():
     move,start=w.view.turn; w.view.turn=(move,start-10); w.view.tick()
     assert w.index==0 and from_cube(w.view.cube)==w.faces
     w.mode.setCurrentIndex(1); assert w.stack.currentWidget()==w.text
+    w.close()
+
+
+def test_ui_2x2_flow():
+    app=QApplication.instance() or QApplication([])
+    w=Window()
+    # Size selection happens before colors are entered.
+    w.size_combo.setCurrentIndex(1)
+    assert w.size==2 and all(len(v)==4 for v in w.faces.values())
+    assert len(w.stickers)==24 and w.view.size==2 and w.view.cube is None
+    # No fixed centers on a 2x2: every sticker is paintable.
+    w.paint_sticker('F',0)
+    assert w.faces['F'][0]=='U'
+    w.randomize()
+    assert not cube2.is_solved2(w.faces)
+    cube2.validate2(w.faces)
+    # The solve job branches on size.
+    job=SolveJob(w.faces,2); got=[]; job.result.connect(got.append); job.run()
+    assert got and all(m[0] in cube2.FACES for m in got[0])
+    w.solved(got[0])
+    # Playback animates the 2x2 model until solved.
+    while w.index < len(w.moves):
+        w.step(1)
+        move,start=w.view.turn; w.view.turn=(move,start-10); w.view.tick()
+    assert cube2.is_solved2(w.view.faces) and len(w.view.pieces)==8
+    # Switching back restores the classic cube.
+    w.size_combo.setCurrentIndex(0)
+    assert w.size==3 and len(w.stickers)==54 and w.view.cube.is_solved()
     w.close()

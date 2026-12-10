@@ -1,7 +1,7 @@
 """Cube model, physical validation and standard move notation."""
 from collections import Counter
 from rubik.cube import Cube
-from rubik.solve import Solver
+import solver
 
 FACES = 'URFDLB'
 COLORS = dict(U='#f1f5f9', R='#ef4444', F='#22c55e', D='#facc15', L='#fb923c', B='#3b82f6')
@@ -72,31 +72,19 @@ def solve(faces):
     cube = to_cube(faces)
     if cube.is_solved():
         return []
-    solver = Solver(cube)
-    solver.solve()
+    # Two-phase (Kociemba) algorithm: short solutions for any legal scramble.
+    raw = solver.solve(solver.faces_to_cube(faces))
+    if raw is None:
+        raise ValueError('Solver could not find a solution for this cube.')
+    # Merge consecutive turns on the same face and drop no-ops.
     moves = []
-    orientation = to_cube(solved())
-    expanded = []
-    slices = {'M': 'Xi R Li', 'E': 'Yi U Di', 'S': 'Z Fi B'}
-    for m in solver.moves:
-        if m[0] in slices:
-            parts = slices[m[0]].split()
-            if m.endswith('i'):
-                parts = [p[0] if p.endswith('i') else p + 'i' for p in reversed(parts)]
-            expanded.extend(parts)
-        else:
-            expanded.append(m)
-    for m in expanded:
-        if m[0] in 'XYZ':
-            orientation.sequence(m)
-            continue
-        face = from_cube(orientation)[m[0]][4]
-        turns = -1 if m.endswith('i') else 1
-        if moves and moves[-1][0] == face:
+    for m in raw:
+        turns = {'': 1, "'": -1, '2': 2}[m[1:]]
+        if moves and moves[-1][0] == m[0]:
             turns += moves.pop()[1]
         turns %= 4
         if turns:
-            moves.append((face, turns))
+            moves.append((m[0], turns))
     result = [f + {1:'',2:'2',3:"'"}[n] for f,n in moves]
     check = to_cube(faces)
     for m in result:

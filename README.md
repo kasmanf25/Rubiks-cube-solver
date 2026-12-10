@@ -1,6 +1,6 @@
 # Rubik’s Cube Solver
 
-A Python desktop tutor for a **3×3 cube**, built with PySide6 and the requested
+A Python desktop tutor for **3×3 and 2×2 cubes**, built with PySide6 and the requested
 `from rubik.cube import Cube` import from `rubik-cube`.
 
 ## Run from Python
@@ -27,16 +27,25 @@ using PyInstaller. The generated EXE does not need Python installed on the targe
 Run the BAT on **Windows**; PyInstaller does not cross-compile Windows programs from Linux.
 The Windows build has not been executed in this Linux development environment.
 
+## Menu
+
+The app opens on a main menu with three entries: **Rubik’s Cube Solver**, **Timer**
+and **Best times** (Timer and Best times are placeholders until implemented).
+Every screen has a **← Menu** button to go back.
+
 ## Enter your cube
 
+- Pick the **cube size** first: **3×3 (classic)** or **2×2 (pocket cube)**.
 - Hold white **U** on top, green **F** at front, red **R** on the right.
 - Choose a palette color and click the corresponding stickers in the unfolded net.
-- Centers are fixed: U white, R red, F green, D yellow, L orange, B blue.
+- On the 3×3, centers are fixed: U white, R red, F green, D yellow, L orange, B blue.
+  The 2×2 has no centers — every sticker of every face is entered (4 per face).
 - Every grid is viewed directly from outside its face, as an unfolded cube net.
   The top edge of F/R/L/B touches U. The bottom row of U and top row of D touch F.
   The top row of B touches the back edge (top row) of U.
-- Each color must occur nine times. The app checks piece identities, edge flips,
-  corner twists, and permutation parity before solving.
+- On the 3×3 each color must occur nine times; on the 2×2 four times. The app checks
+  piece identities, edge flips, corner twists, and (for the 3×3) permutation parity
+  before solving.
 - **Random scramble** generates a legal practice cube. **Reset colors** restores solved colors.
 
 ## Follow the solution
@@ -51,11 +60,18 @@ The Windows build has not been executed in this Linux development environment.
 - Editing input colors clears the previous solution. The editor keeps the original
   input while the 3D view shows playback progress.
 
-Solutions use a layer-based algorithm and are verified by applying them back to the
-input cube. They are **not guaranteed shortest**. Internal slice/whole-cube rotations
-are converted to standard face turns so you can keep a consistent orientation.
+Solutions use the two-phase (Kociemba) algorithm and are verified by applying them
+back to the input cube. Typical 3×3 solutions are around 20–26 moves and near-solved
+cubes solve in a few moves — short, but **not guaranteed to be the absolute
+shortest** (God's number is 20). The 2×2 uses an IDA* corner solver over the
+8! · 3⁷ corner states; its God's number is 11 half-turn turns and solutions are
+usually well under that. Only standard face turns are used, so your orientation
+stays consistent. The search tables are precomputed and bundled in
+`solver_data.bin` and `solver2_data.bin`; regenerate them with
+`python gen_solver_data.py` and `python gen_solver2_data.py` after changing the
+solvers.
 
-The earlier README describes future 2×2 and timer ideas; those are outside this 3×3 implementation.
+The Timer and Best times pages are still placeholders.
 
 ## Tests
 
@@ -64,14 +80,20 @@ python -m pip install pytest
 python -m pytest -q
 ```
 
-Tests cover seeded random solves, notation inverses, impossible cube states,
-3D turn geometry, color editing, and forward/backward UI playback.
+Tests cover seeded random solves for both cube sizes, notation inverses,
+impossible cube states, 3D turn geometry, color editing, size switching, and
+forward/backward UI playback.
 
 ## Dependencies and licensing
 
 - PySide6 (Qt): https://doc.qt.io/qtforpython-6/ — LGPLv3/GPLv3/commercial licensing.
 - rubik-cube: https://github.com/pglass/cube — MIT licensed.
 - PyInstaller (build only): https://pyinstaller.org/ — GPL with a bootloader exception.
+
+The cube solvers ship in-repo (`solver.py` + `solver_data.bin` for the 3×3,
+`solver2.py` + `solver2_data.bin` for the 2×2), derived from the MIT-licensed
+two-phase implementation at https://github.com/tamnd/algorithm — no extra runtime
+dependency.
 
 The original repository license is retained in `LICENSE`. Respect dependency license
 terms when redistributing a packaged executable.

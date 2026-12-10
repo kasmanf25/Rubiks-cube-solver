@@ -13,7 +13,7 @@ if errorlevel 1 goto :fail
 if errorlevel 1 goto :fail
 .build-venv\Scripts\python.exe -m pip install -r requirements.txt pyinstaller==6.17.0
 if errorlevel 1 goto :fail
-.build-venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --windowed --name RubiksCubeSolver --collect-all rubik app.py
+.build-venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --windowed --name RubiksCubeSolver --collect-all rubik --add-data "solver_data.bin;." --add-data "solver2_data.bin;." app.py
 if errorlevel 1 goto :fail
 echo Built successfully: %CD%\dist\RubiksCubeSolver.exe
 pause

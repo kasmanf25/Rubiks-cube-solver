@@ -299,11 +299,19 @@ class Window(QMainWindow):
 
     def rebuild_net(self):
         """Recreate the sticker-entry grid for the current cube size (9 or 4 stickers per face)."""
-        while self.net_layout.count():
-            item = self.net_layout.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
+        def clear(layout):
+            # The net lives in a nested QGridLayout, so recurse: takeAt().widget()
+            # is None for layout items and would otherwise leave the old groups on screen.
+            while layout.count():
+                item = layout.takeAt(0)
+                widget = item.widget()
+                if widget is not None:
+                    widget.setParent(None)
+                    widget.deleteLater()
+                elif item.layout() is not None:
+                    clear(item.layout())
+                    item.layout().deleteLater()
+        clear(self.net_layout)
         self.stickers = {}
         per, cols = (9, 3) if self.size == 3 else (4, 2)
         net = QGridLayout()

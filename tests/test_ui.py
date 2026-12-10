@@ -1,7 +1,7 @@
 import os
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 import math
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QGroupBox
 from app import Window, SolveJob, rotate
 from core import *
 import cube2
@@ -44,6 +44,8 @@ def test_ui_2x2_flow():
     w.size_combo.setCurrentIndex(1)
     assert w.size==2 and all(len(v)==4 for v in w.faces.values())
     assert len(w.stickers)==24 and w.view.size==2 and w.view.cube is None
+    # The old 3x3 net must be gone: exactly one group box per face.
+    assert len(w.findChildren(QGroupBox))==6
     # No fixed centers on a 2x2: every sticker is paintable.
     w.paint_sticker('F',0)
     assert w.faces['F'][0]=='U'

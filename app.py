@@ -316,7 +316,7 @@ class Window(QMainWindow):
         per, cols = (9, 3) if self.size == 3 else (4, 2)
         net = QGridLayout()
         for face,(row,col) in {'U':(0,1),'L':(1,0),'F':(1,1),'R':(1,2),'B':(1,3),'D':(2,1)}.items():
-            group = QGroupBox(face); grid = QGridLayout(group); grid.setSpacing(3)
+            group = QGroupBox(face); grid = QGridLayout(group); grid.setSpacing(0)
             for i in range(per):
                 button = QPushButton(face if self.size == 3 and i == 4 else '')
                 button.setFixedSize(28,28)
@@ -324,7 +324,12 @@ class Window(QMainWindow):
                 grid.addWidget(button,i//cols,i%cols)
                 self.stickers[face,i] = button
             net.addWidget(group,row,col)
-        self.net_layout.addLayout(net)
+        # Center the net at its preferred width: without the side stretches the
+        # wide editor panel stretches the grid columns and the fixed-size
+        # stickers end up with gaps between them.
+        row = QHBoxLayout(); row.addStretch(1); row.addLayout(net); row.addStretch(1)
+        col = QVBoxLayout(); col.addStretch(1); col.addLayout(row); col.addStretch(1)
+        self.net_layout.addLayout(col)
 
     def change_size(self,index):
         """Switch between the 3x3 and 2x2 editors (done before entering colors)."""

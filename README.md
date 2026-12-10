@@ -30,7 +30,7 @@ The Windows build has not been executed in this Linux development environment.
 ## Menu
 
 The app opens on a main menu with three entries: **Rubik’s Cube Solver**, **Timer**
-and **Best times** (Timer and Best times are placeholders until implemented).
+and **Best times** (Best times is a placeholder until implemented).
 Every screen has a **← Menu** button to go back.
 
 ## Enter your cube
@@ -71,7 +71,12 @@ stays consistent. The search tables are precomputed and bundled in
 `python gen_solver_data.py` and `python gen_solver2_data.py` after changing the
 solvers.
 
-The Timer and Best times pages are still placeholders.
+## Timer
+
+Hold **Space** for at least one second and release to start the clock; press **Space**
+again to stop and record the solve. A release before one second is cancelled, and each
+stopped solve is listed on the page for the current session. The **Best times** page
+remains a placeholder.
 
 ## Tests
 

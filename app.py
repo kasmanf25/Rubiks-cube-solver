@@ -3,11 +3,11 @@ import math
 import random
 import sys
 import time
-from PySide6.QtCore import Qt, QTimer, QPointF, QThread, Signal
+from PySide6.QtCore import Qt, QTimer, QPointF, QThread, Signal, QEvent
 from PySide6.QtGui import QColor, QPainter, QPolygonF, QPen
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout,
     QVBoxLayout, QGridLayout, QLabel, QPushButton, QComboBox, QSlider,
-    QPlainTextEdit, QStackedWidget, QGroupBox, QMessageBox, QScrollArea)
+    QPlainTextEdit, QStackedWidget, QGroupBox, QMessageBox, QScrollArea, QListWidget)
 from core import COLORS, FACES, solved, to_cube, from_cube, apply, inverse, solve
 import cube2
 
@@ -175,11 +175,20 @@ class Window(QMainWindow):
         self.playing = False
         self.job = None
         self.selected = 'U'
+        # Speedcubing timer state: idle -> holding (>=1s) -> running -> idle.
+        self.timer_state = 'idle'
+        self.hold_at = 0.0
+        self.run_at = 0.0
+        self.times = []
+        self.clock_tick = QTimer(self)
+        self.clock_tick.setInterval(30)
+        self.clock_tick.timeout.connect(self.update_clock)
+        QApplication.instance().installEventFilter(self)
         self.pages = QStackedWidget()
         self.setCentralWidget(self.pages)
         self.pages.addWidget(self.build_menu())
         self.pages.addWidget(self.build_solver())
-        self.pages.addWidget(self.build_placeholder('Timer', 'Spacebar speedcubing timer — coming soon.'))
+        self.pages.addWidget(self.build_timer())
         self.pages.addWidget(self.build_placeholder('Best times', 'Your recorded solve times — coming soon.'))
 
     def build_menu(self):
@@ -197,7 +206,7 @@ class Window(QMainWindow):
         layout.addSpacing(28)
         for name, blurb, index in (
                 ('Rubik’s Cube Solver', '3×3 & 2×2 · enter colors · watch the solution in 3D', 1),
-                ('Timer', 'spacebar start/stop · coming soon', 2),
+                ('Timer', 'hold space ≥1s · release to start · space to stop', 2),
                 ('Best times', 'your recorded solves · coming soon', 3)):
             button = QPushButton(name + '\n' + blurb)
             button.setFixedSize(440, 84)
@@ -228,6 +237,89 @@ class Window(QMainWindow):
         layout.addLayout(row)
         layout.addStretch(2)
         return page
+
+    def build_timer(self):
+        """Speedcubing timer page: hold Space >= 1 s, release to start, Space to stop."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        header = QHBoxLayout()
+        menu_button = QPushButton('← Menu'); menu_button.setFixedWidth(96)
+        menu_button.clicked.connect(lambda: self.pages.setCurrentIndex(0))
+        header.addWidget(menu_button); header.addStretch()
+        layout.addLayout(header)
+        heading = QLabel('TIMER')
+        heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        heading.setStyleSheet('font-size:32px;font-weight:700')
+        layout.addWidget(heading)
+        blurb = QLabel('Hold Space for at least 1 second, then release to start.\n'
+                       'Press Space again to stop and record the solve.')
+        blurb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        blurb.setStyleSheet('color:#94a3b8')
+        layout.addWidget(blurb)
+        layout.addStretch(1)
+        self.time_label = QLabel('0.00 s')
+        self.time_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.time_label.setStyleSheet('font-size:96px;font-weight:800;letter-spacing:2px')
+        layout.addWidget(self.time_label)
+        self.timer_status = QLabel('Ready — hold Space when you are set.')
+        self.timer_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.timer_status.setStyleSheet('color:#94a3b8;font-size:15px')
+        layout.addWidget(self.timer_status)
+        layout.addSpacing(28)
+        self.times_list = QListWidget()
+        self.times_list.setFixedWidth(320)
+        row = QHBoxLayout(); row.addStretch(); row.addWidget(self.times_list); row.addStretch()
+        layout.addLayout(row)
+        layout.addStretch(2)
+        return page
+
+    def space_down(self):
+        """Space press: arm the hold, or stop a running solve."""
+        if self.timer_state == 'idle':
+            self.timer_state = 'holding'
+            self.hold_at = time.monotonic()
+            self.timer_status.setText('Keep holding… release after 1.00 s to start.')
+        elif self.timer_state == 'running':
+            elapsed = time.monotonic() - self.run_at
+            self.timer_state = 'idle'
+            self.clock_tick.stop()
+            self.times.append(elapsed)
+            self.times_list.addItem(f'{len(self.times)}.  {elapsed:.2f} s')
+            self.time_label.setText(f'{elapsed:.2f} s')
+            self.timer_status.setText('Stopped — hold Space for the next solve.')
+
+    def space_up(self):
+        """Space release: a hold of at least 1 s starts the solve, less cancels."""
+        if self.timer_state == 'holding':
+            held = time.monotonic() - self.hold_at
+            if held >= 1.0:
+                self.timer_state = 'running'
+                self.run_at = time.monotonic()
+                self.timer_status.setText('Timing — press Space to stop.')
+                self.clock_tick.start()
+            else:
+                self.timer_state = 'idle'
+                self.time_label.setText('0.00 s')
+                self.timer_status.setText('Too short — hold Space for at least 1 s before releasing.')
+
+    def update_clock(self):
+        """Refresh the big readout while holding or running."""
+        if self.timer_state == 'holding':
+            self.time_label.setText(f'{time.monotonic() - self.hold_at:.2f} s')
+        elif self.timer_state == 'running':
+            self.time_label.setText(f'{time.monotonic() - self.run_at:.2f} s')
+
+    def eventFilter(self, obj, event):
+        """App-wide Space key handling, but only while the timer page is open."""
+        if event.type() in (QEvent.KeyPress, QEvent.KeyRelease) \
+                and event.key() == Qt.Key_Space and not event.isAutoRepeat() \
+                and self.isVisible() and self.pages.currentIndex() == 2:
+            if event.type() == QEvent.KeyPress:
+                self.space_down()
+            else:
+                self.space_up()
+            return True
+        return super().eventFilter(obj, event)
 
     def build_solver(self):
         header = QHBoxLayout()

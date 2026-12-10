@@ -2,6 +2,8 @@ import os
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 import math
 from PySide6.QtWidgets import QApplication, QGroupBox
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QKeyEvent
 from app import Window, SolveJob, rotate
 from core import *
 import cube2
@@ -69,4 +71,31 @@ def test_ui_2x2_flow():
     # Switching back restores the classic cube.
     w.size_combo.setCurrentIndex(0)
     assert w.size==3 and len(w.stickers)==54 and w.view.cube.is_solved()
+    w.close()
+
+
+def test_timer_flow():
+    app=QApplication.instance() or QApplication([])
+    w=Window()
+    w.pages.setCurrentIndex(2)
+    w.show()
+    # A hold shorter than 1 s is cancelled on release.
+    w.space_down(); w.space_up()
+    assert w.timer_state=='idle' and 'Too short' in w.timer_status.text()
+    # Space routed through the app-level event filter while the page is open.
+    app.sendEvent(w, QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
+    assert w.timer_state=='holding'
+    w.hold_at -= 1.2
+    app.sendEvent(w, QKeyEvent(QEvent.KeyRelease, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
+    assert w.timer_state=='running'
+    w.run_at -= 3.0
+    w.update_clock()
+    assert '3.00' in w.time_label.text()
+    app.sendEvent(w, QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
+    assert w.timer_state=='idle' and len(w.times)==1 and 2.9 < w.times[0] < 5
+    assert w.times_list.count()==1
+    # Other pages ignore Space; hidden windows do too.
+    w.pages.setCurrentIndex(1)
+    app.sendEvent(w, QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
+    assert w.timer_state=='idle'
     w.close()

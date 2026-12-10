@@ -316,7 +316,7 @@ class Window(QMainWindow):
         per, cols = (9, 3) if self.size == 3 else (4, 2)
         net = QGridLayout()
         for face,(row,col) in {'U':(0,1),'L':(1,0),'F':(1,1),'R':(1,2),'B':(1,3),'D':(2,1)}.items():
-            group = QGroupBox(face); grid = QGridLayout(group); grid.setSpacing(0)
+            group = QGroupBox(face); grid = QGridLayout(group); grid.setSpacing(2)
             for i in range(per):
                 button = QPushButton(face if self.size == 3 and i == 4 else '')
                 button.setFixedSize(28,28)

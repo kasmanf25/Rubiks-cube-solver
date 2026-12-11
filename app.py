@@ -1,13 +1,16 @@
 """Desktop cube tutor. Qt paints projected 3D sticker geometry without OpenGL."""
+import json
 import math
+import os
 import random
 import sys
 import time
-from PySide6.QtCore import Qt, QTimer, QPointF, QThread, Signal, QEvent
+from PySide6.QtCore import Qt, QTimer, QPointF, QThread, Signal, QEvent, QStandardPaths
 from PySide6.QtGui import QColor, QPainter, QPolygonF, QPen
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout,
     QVBoxLayout, QGridLayout, QLabel, QPushButton, QComboBox, QSlider,
-    QPlainTextEdit, QStackedWidget, QGroupBox, QMessageBox, QScrollArea, QFrame)
+    QPlainTextEdit, QStackedWidget, QGroupBox, QMessageBox, QScrollArea, QFrame,
+    QListWidget, QListWidgetItem)
 from core import COLORS, FACES, solved, to_cube, from_cube, apply, inverse, solve
 import cube2
 
@@ -16,6 +19,27 @@ HELP_3X3 = ('Choose a color, then click stickers.\nCenters stay fixed. Hold your
             'with white U above green F. Each grid\nis viewed directly from outside its face.')
 HELP_2X2 = ('Choose a color, then click stickers.\nHold your real 2×2 with white U above\n'
             'green F. Each grid is viewed directly\nfrom outside its face.')
+
+
+def best_times_file():
+    """Where confirmed solve times are persisted (per-user config dir)."""
+    d = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, 'best_times.json')
+
+
+def load_best_times(path=None):
+    """Read saved solve times, best first; an unreadable file means none."""
+    try:
+        with open(path or best_times_file(), encoding='utf-8') as fh:
+            return sorted(float(t) for t in json.load(fh))
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def save_best_times(times, path=None):
+    with open(path or best_times_file(), 'w', encoding='utf-8') as fh:
+        json.dump(sorted(float(t) for t in times), fh)
 
 
 def rotate(v, axis, angle):
@@ -182,13 +206,16 @@ class Window(QMainWindow):
         self.clock_tick = QTimer(self)
         self.clock_tick.setInterval(30)
         self.clock_tick.timeout.connect(self.update_clock)
+        self.confirming = False
+        self.best_times = load_best_times()
         QApplication.instance().installEventFilter(self)
         self.pages = QStackedWidget()
+        self.pages.currentChanged.connect(self.page_changed)
         self.setCentralWidget(self.pages)
         self.pages.addWidget(self.build_menu())
         self.pages.addWidget(self.build_solver())
         self.pages.addWidget(self.build_timer())
-        self.pages.addWidget(self.build_placeholder('Best times', 'Your recorded solve times — coming soon.'))
+        self.pages.addWidget(self.build_best_times())
 
     def build_menu(self):
         page = QWidget()
@@ -206,7 +233,7 @@ class Window(QMainWindow):
         for name, blurb, index in (
                 ('Rubik’s Cube Solver', '3×3 & 2×2 · enter colors · watch the solution in 3D', 1),
                 ('Timer', 'hold space ≥1s · release to start · space to stop', 2),
-                ('Best times', 'your recorded solves · coming soon', 3)):
+                ('Best times', 'confirmed solves · sorted, best first', 3)):
             button = QPushButton(name + '\n' + blurb)
             button.setFixedSize(440, 84)
             button.setStyleSheet('text-align:left;padding-left:24px;font-size:15px;font-weight:600')
@@ -217,25 +244,50 @@ class Window(QMainWindow):
         layout.addStretch(2)
         return page
 
-    def build_placeholder(self, title, blurb):
+    def build_best_times(self):
+        """Best times page: confirmed solves only, sorted with the best first."""
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.addStretch(1)
-        heading = QLabel(title)
+        header = QHBoxLayout()
+        menu_button = QPushButton('← Menu'); menu_button.setFixedWidth(96)
+        menu_button.clicked.connect(lambda: self.pages.setCurrentIndex(0))
+        header.addWidget(menu_button); header.addStretch()
+        layout.addLayout(header)
+        heading = QLabel('BEST TIMES')
         heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
         heading.setStyleSheet('font-size:32px;font-weight:700')
         layout.addWidget(heading)
-        text = QLabel(blurb)
-        text.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        text.setStyleSheet('color:#94a3b8')
-        layout.addWidget(text)
+        self.best_label = QLabel('')
+        self.best_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.best_label.setStyleSheet('color:#94a3b8;font-size:15px')
+        layout.addWidget(self.best_label)
         layout.addSpacing(20)
-        back = QPushButton('← Back to menu'); back.setFixedWidth(170)
-        back.clicked.connect(lambda: self.pages.setCurrentIndex(0))
-        row = QHBoxLayout(); row.addStretch(); row.addWidget(back); row.addStretch()
+        self.best_list = QListWidget()
+        self.best_list.setFixedWidth(320)
+        row = QHBoxLayout(); row.addStretch(); row.addWidget(self.best_list); row.addStretch()
         layout.addLayout(row)
         layout.addStretch(2)
         return page
+
+    def page_changed(self, index):
+        if index == 3:
+            self.refresh_best_times()
+
+    def refresh_best_times(self):
+        """Redraw the saved-times list and the summary line above it."""
+        self.best_list.clear()
+        for i, t in enumerate(self.best_times, 1):
+            item = QListWidgetItem(f'{i}.  {t:.2f} s')
+            if i == 1:
+                font = item.font(); font.setBold(True); item.setFont(font)
+                item.setForeground(QColor('#38bdf8'))
+            self.best_list.addItem(item)
+        if self.best_times:
+            self.best_label.setText(f'Best: {self.best_times[0]:.2f} s · '
+                                    f'{len(self.best_times)} confirmed solve(s) saved')
+        else:
+            self.best_label.setText('No confirmed solves yet — stop the timer and answer '
+                                    '"Solved!" to save a time.')
 
     def build_timer(self):
         """Speedcubing timer page: hold Space >= 1 s, release to start, Space to stop."""
@@ -295,7 +347,29 @@ class Window(QMainWindow):
             self.clock_tick.stop()
             self.set_hold_progress(0)
             self.time_label.setText(f'{elapsed:.2f} s')
-            self.timer_status.setText('Stopped — hold Space for the next solve.')
+            self.confirm_solve(elapsed)
+
+    def confirm_solve(self, elapsed):
+        """Ask whether the solve was completed; only confirmed times are saved."""
+        self.confirming = True
+        try:
+            answer = QMessageBox.question(self, 'Solved the cube?',
+                    f'Time: {elapsed:.2f} s.\nDid you solve the cube?',
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes)
+        finally:
+            self.confirming = False
+        if answer == QMessageBox.StandardButton.Yes:
+            self.save_time(elapsed)
+        else:
+            self.timer_status.setText('Not saved — failed solve discarded.')
+
+    def save_time(self, elapsed):
+        """Persist a confirmed solve and refresh the Best times page."""
+        self.best_times = sorted(self.best_times + [elapsed])
+        save_best_times(self.best_times)
+        self.refresh_best_times()
+        self.timer_status.setText(f'Saved {elapsed:.2f} s to Best times.')
 
     def space_up(self):
         """Space release: a hold of at least 1 s starts the solve, less cancels."""
@@ -329,14 +403,16 @@ class Window(QMainWindow):
 
     def eventFilter(self, obj, event):
         """App-wide Space key handling, but only while the timer page is open."""
-        if event.type() in (QEvent.KeyPress, QEvent.KeyRelease) \
-                and event.key() == Qt.Key_Space and not event.isAutoRepeat() \
-                and self.isVisible() and self.pages.currentIndex() == 2:
-            if event.type() == QEvent.KeyPress:
-                self.space_down()
-            else:
-                self.space_up()
-            return True
+        if event.type() in (QEvent.KeyPress, QEvent.KeyRelease) and event.key() == Qt.Key_Space:
+            if self.confirming:
+                return True  # swallow: a reflex Space must not confirm or re-arm
+            if not event.isAutoRepeat() \
+                    and self.isVisible() and self.pages.currentIndex() == 2:
+                if event.type() == QEvent.KeyPress:
+                    self.space_down()
+                else:
+                    self.space_up()
+                return True
         return super().eventFilter(obj, event)
 
     def build_solver(self):

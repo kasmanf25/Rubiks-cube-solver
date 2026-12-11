@@ -1,10 +1,12 @@
 import os
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+import json
 import math
-from PySide6.QtWidgets import QApplication, QGroupBox
+from PySide6.QtWidgets import QApplication, QGroupBox, QMessageBox
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeyEvent
 from app import Window, SolveJob, rotate
+import app as appmod
 from core import *
 import cube2
 
@@ -74,8 +76,10 @@ def test_ui_2x2_flow():
     w.close()
 
 
-def test_timer_flow():
-    app=QApplication.instance() or QApplication([])
+def test_timer_flow(monkeypatch):
+    qa=QApplication.instance() or QApplication([])
+    monkeypatch.setattr(QMessageBox, 'question',
+                        staticmethod(lambda *a, **k: QMessageBox.StandardButton.No))
     w=Window()
     w.pages.setCurrentIndex(2)
     w.show()
@@ -84,21 +88,50 @@ def test_timer_flow():
     assert w.timer_state=='idle' and 'Too short' in w.timer_status.text()
     assert w.hold_fill.width()==0
     # Space routed through the app-level event filter while the page is open.
-    app.sendEvent(w, QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
+    qa.sendEvent(w, QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
     assert w.timer_state=='holding'
     w.hold_at -= 0.5
     w.update_clock()
     assert w.hold_fill.width()==68          # half-way through the 1 s activation
     w.hold_at -= 0.7
-    app.sendEvent(w, QKeyEvent(QEvent.KeyRelease, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
+    qa.sendEvent(w, QKeyEvent(QEvent.KeyRelease, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
     assert w.timer_state=='running' and w.hold_fill.width()==136
     w.run_at -= 3.0
     w.update_clock()
     assert '3.00' in w.time_label.text()
-    app.sendEvent(w, QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
+    qa.sendEvent(w, QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
     assert w.timer_state=='idle' and w.hold_fill.width()==0
+    # Stopping asks for confirmation; answering No discards the time.
+    assert w.best_times==[] and 'Not saved' in w.timer_status.text()
     # Other pages ignore Space; hidden windows do too.
     w.pages.setCurrentIndex(1)
-    app.sendEvent(w, QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
+    qa.sendEvent(w, QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
     assert w.timer_state=='idle'
     w.close()
+
+
+def test_best_times_flow(tmp_path, monkeypatch):
+    qa=QApplication.instance() or QApplication([])
+    path=tmp_path/'best_times.json'
+    monkeypatch.setattr(appmod, 'best_times_file', lambda: str(path))
+    monkeypatch.setattr(QMessageBox, 'question',
+                        staticmethod(lambda *a, **k: QMessageBox.StandardButton.No))
+    w=Window()
+    w.pages.setCurrentIndex(3)
+    assert w.best_list.count()==0 and 'No confirmed solves yet' in w.best_label.text()
+    # A failed solve ("No") is discarded; nothing is written to disk.
+    w.confirm_solve(99.0)
+    assert w.best_times==[] and w.best_list.count()==0 and not path.exists()
+    # A confirmed solve ("Yes") is saved to the file and shown on the page.
+    monkeypatch.setattr(QMessageBox, 'question',
+                        staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
+    w.confirm_solve(12.5)
+    assert w.best_times==[12.5] and w.best_list.count()==1
+    assert json.loads(path.read_text(encoding='utf-8'))==[12.5]
+    assert 'Best: 12.50 s' in w.best_label.text()
+    # A fresh window loads the saved times from the file.
+    w2=Window()
+    assert w2.best_times==[12.5]
+    w2.pages.setCurrentIndex(3)
+    assert w2.best_list.count()==1
+    w.close(); w2.close()

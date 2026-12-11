@@ -30,8 +30,7 @@ The Windows build has not been executed in this Linux development environment.
 ## Menu
 
 The app opens on a main menu with three entries: **Rubik’s Cube Solver**, **Timer**
-and **Best times** (Best times is a placeholder until implemented).
-Every screen has a **← Menu** button to go back.
+and **Best times**. Every screen has a **← Menu** button to go back.
 
 ## Enter your cube
 
@@ -74,9 +73,16 @@ solvers.
 ## Timer
 
 Hold **Space** for at least one second and release to start the clock; press **Space**
-again to stop and record the solve. A release before one second is cancelled. While you
-hold, a rectangle inside the box grows until it fills the box, marking the one-second
-activation. The **Best times** page remains a placeholder.
+again to stop. A release before one second is cancelled. While you hold, a rectangle
+inside the box grows until it fills the box, marking the one-second activation. After
+stopping, a small window asks whether you solved the cube: answering **Solved!** saves
+the time, answering **Not solved** discards it — failed solves never reach Best times.
+
+## Best times
+
+The **Best times** page lists every confirmed solve, sorted with the best first
+(bold, blue). Confirmed times are saved to a small JSON file in your user config
+directory and survive restarts; delete that file to start over.
 
 ## Tests
 
@@ -86,8 +92,8 @@ python -m pytest -q
 ```
 
 Tests cover seeded random solves for both cube sizes, notation inverses,
-impossible cube states, 3D turn geometry, color editing, size switching, and
-forward/backward UI playback.
+impossible cube states, 3D turn geometry, color editing, size switching,
+forward/backward UI playback, timer activation, and Best times saving.
 
 ## Dependencies and licensing
 

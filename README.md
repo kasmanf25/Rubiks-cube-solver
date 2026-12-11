@@ -74,9 +74,9 @@ solvers.
 ## Timer
 
 Hold **Space** for at least one second and release to start the clock; press **Space**
-again to stop and record the solve. A release before one second is cancelled, and each
-stopped solve is listed on the page for the current session. The **Best times** page
-remains a placeholder.
+again to stop and record the solve. A release before one second is cancelled. While you
+hold, a rectangle inside the box grows until it fills the box, marking the one-second
+activation. The **Best times** page remains a placeholder.
 
 ## Tests
 

@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt, QTimer, QPointF, QThread, Signal, QEvent
 from PySide6.QtGui import QColor, QPainter, QPolygonF, QPen
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout,
     QVBoxLayout, QGridLayout, QLabel, QPushButton, QComboBox, QSlider,
-    QPlainTextEdit, QStackedWidget, QGroupBox, QMessageBox, QScrollArea, QListWidget)
+    QPlainTextEdit, QStackedWidget, QGroupBox, QMessageBox, QScrollArea, QFrame)
 from core import COLORS, FACES, solved, to_cube, from_cube, apply, inverse, solve
 import cube2
 
@@ -179,7 +179,6 @@ class Window(QMainWindow):
         self.timer_state = 'idle'
         self.hold_at = 0.0
         self.run_at = 0.0
-        self.times = []
         self.clock_tick = QTimer(self)
         self.clock_tick.setInterval(30)
         self.clock_tick.timeout.connect(self.update_clock)
@@ -266,9 +265,18 @@ class Window(QMainWindow):
         self.timer_status.setStyleSheet('color:#94a3b8;font-size:15px')
         layout.addWidget(self.timer_status)
         layout.addSpacing(28)
-        self.times_list = QListWidget()
-        self.times_list.setFixedWidth(320)
-        row = QHBoxLayout(); row.addStretch(); row.addWidget(self.times_list); row.addStretch()
+        # Activation indicator: a rectangle that grows until it fills the box
+        # while Space is held for the one-second arm time.
+        self.hold_box = QFrame()
+        self.hold_box.setFixedSize(140,140)
+        self.hold_box.setStyleSheet('border:2px solid #94a3b8;border-radius:10px')
+        box = QVBoxLayout(self.hold_box)
+        box.setContentsMargins(0,0,0,0)
+        self.hold_fill = QFrame()
+        self.hold_fill.setFixedSize(0,0)
+        self.hold_fill.setStyleSheet('background:#38bdf8;border-radius:8px')
+        box.addWidget(self.hold_fill, 0, Qt.AlignmentFlag.AlignCenter)
+        row = QHBoxLayout(); row.addStretch(); row.addWidget(self.hold_box); row.addStretch()
         layout.addLayout(row)
         layout.addStretch(2)
         return page
@@ -278,13 +286,14 @@ class Window(QMainWindow):
         if self.timer_state == 'idle':
             self.timer_state = 'holding'
             self.hold_at = time.monotonic()
+            self.set_hold_progress(0)
+            self.clock_tick.start()
             self.timer_status.setText('Keep holding… release after 1.00 s to start.')
         elif self.timer_state == 'running':
             elapsed = time.monotonic() - self.run_at
             self.timer_state = 'idle'
             self.clock_tick.stop()
-            self.times.append(elapsed)
-            self.times_list.addItem(f'{len(self.times)}.  {elapsed:.2f} s')
+            self.set_hold_progress(0)
             self.time_label.setText(f'{elapsed:.2f} s')
             self.timer_status.setText('Stopped — hold Space for the next solve.')
 
@@ -295,19 +304,28 @@ class Window(QMainWindow):
             if held >= 1.0:
                 self.timer_state = 'running'
                 self.run_at = time.monotonic()
+                self.set_hold_progress(1)
                 self.timer_status.setText('Timing — press Space to stop.')
-                self.clock_tick.start()
             else:
                 self.timer_state = 'idle'
+                self.clock_tick.stop()
+                self.set_hold_progress(0)
                 self.time_label.setText('0.00 s')
                 self.timer_status.setText('Too short — hold Space for at least 1 s before releasing.')
 
     def update_clock(self):
-        """Refresh the big readout while holding or running."""
+        """Refresh the readout and the activation rectangle while holding/running."""
         if self.timer_state == 'holding':
-            self.time_label.setText(f'{time.monotonic() - self.hold_at:.2f} s')
+            held = time.monotonic() - self.hold_at
+            self.time_label.setText(f'{held:.2f} s')
+            self.set_hold_progress(held)
         elif self.timer_state == 'running':
             self.time_label.setText(f'{time.monotonic() - self.run_at:.2f} s')
+
+    def set_hold_progress(self, held):
+        """Grow the indicator rectangle: held seconds of the 1 s arm time."""
+        side = int(round(min(1.0, max(0.0, held)) * 136))
+        self.hold_fill.setFixedSize(side, side)
 
     def eventFilter(self, obj, event):
         """App-wide Space key handling, but only while the timer page is open."""

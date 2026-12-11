@@ -82,18 +82,21 @@ def test_timer_flow():
     # A hold shorter than 1 s is cancelled on release.
     w.space_down(); w.space_up()
     assert w.timer_state=='idle' and 'Too short' in w.timer_status.text()
+    assert w.hold_fill.width()==0
     # Space routed through the app-level event filter while the page is open.
     app.sendEvent(w, QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
     assert w.timer_state=='holding'
-    w.hold_at -= 1.2
+    w.hold_at -= 0.5
+    w.update_clock()
+    assert w.hold_fill.width()==68          # half-way through the 1 s activation
+    w.hold_at -= 0.7
     app.sendEvent(w, QKeyEvent(QEvent.KeyRelease, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
-    assert w.timer_state=='running'
+    assert w.timer_state=='running' and w.hold_fill.width()==136
     w.run_at -= 3.0
     w.update_clock()
     assert '3.00' in w.time_label.text()
     app.sendEvent(w, QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
-    assert w.timer_state=='idle' and len(w.times)==1 and 2.9 < w.times[0] < 5
-    assert w.times_list.count()==1
+    assert w.timer_state=='idle' and w.hold_fill.width()==0
     # Other pages ignore Space; hidden windows do too.
     w.pages.setCurrentIndex(1)
     app.sendEvent(w, QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.KeyboardModifier.NoModifier, ' '))
